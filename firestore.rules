@@ -1,0 +1,153 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // ===============================================================
+    // DEVELOPMENT MODE: Allow all authenticated users
+    // ===============================================================
+    match /{document=**} {
+      allow read, write: if request.auth != null;
+    }
+
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: users
+    // Document ID: userId
+    // Fields:
+    //   - id: string (required)
+    //   - name: string (required)
+    //   - role: string (required, admin|canteen|servant|student)
+    //   - grade: string|number|null (optional)
+    //   - balance: number (optional)
+    //
+    // Collection: transactions
+    // Document ID: auto-generated
+    // Fields:
+    //   - id: string (required)
+    //   - type: string (required, distribute|spend|transfer|withdraw)
+    //   - amount: number (required)
+    //   - timestamp: number (required)
+    //   - studentId: string (optional)
+    //   - servantId: string (optional)
+    //   - canteenId: string (optional)
+    //   - fromId: string (optional)
+    //   - toId: string (optional)
+    //   - status: string (required, completed|pending|cancelled|expired)
+    //   - spendCode: string (optional)
+    //   - note: string (optional)
+    //   - discount: number (optional)
+    //
+    // Collection: supportMessages
+    // Document ID: auto-generated
+    //
+    // Collection: notifications
+    // Document ID: auto-generated
+    //
+    // Collection: paymentRequests
+    // Document ID: manualCode
+    // ===============================================================
+
+    // Helper Functions
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function getRole() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
+    }
+
+    function hasRole(role) {
+      return isAuthenticated() && 
+             exists(/databases/$(database)/documents/users/$(request.auth.uid)) && 
+             getRole() == role;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() && 
+             (hasRole('admin') || 
+              (request.auth.token.email == "stevenbassily@gmail.com" && request.auth.token.email_verified == true));
+    }
+
+    function isCanteen() {
+      return hasRole('canteen');
+    }
+
+    function isServant() {
+      return hasRole('servant');
+    }
+
+    function isStudent() {
+      return hasRole('student');
+    }
+
+    // Validation Functions
+    function isValidUser(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() < 100 &&
+             data.name is string && data.name.size() > 0 && data.name.size() < 100 &&
+             data.role in ['admin', 'canteen', 'servant', 'student'] &&
+             (!('balance' in data) || data.balance is number) &&
+             (!('grade' in data) || (data.grade is string || data.grade is number || data.grade == null));
+    }
+
+    function isValidTransaction(data) {
+      return data.id is string && data.id.size() < 100 &&
+             data.type in ['distribute', 'spend', 'transfer', 'withdraw'] &&
+             data.amount is number && data.amount >= 0 &&
+             data.timestamp is number &&
+             data.status in ['completed', 'pending', 'cancelled', 'expired'] &&
+             (!('note' in data) || (data.note is string && data.note.size() < 500)) &&
+             (!('studentId' in data) || data.studentId is string) &&
+             (!('servantId' in data) || data.servantId is string) &&
+             (!('canteenId' in data) || data.canteenId is string) &&
+             (!('fromId' in data) || data.fromId is string) &&
+             (!('toId' in data) || data.toId is string);
+    }
+
+    function isValidNotification(data) {
+      return data.id is string && data.id.size() < 100 &&
+             data.userId is string && data.userId.size() < 100 &&
+             data.title is string && data.title.size() > 0 && data.title.size() < 200 &&
+             data.message is string && data.message.size() > 0 && data.message.size() < 1000 &&
+             data.type in ['info', 'success', 'warning', 'error'] &&
+             data.timestamp is number &&
+             data.read is bool;
+    }
+
+    // Rules (These are redundant while the broad rule above is active, but good for structure)
+    match /users/{userId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() && isValidUser(request.resource.data);
+      allow update: if isAuthenticated() && isValidUser(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /transactions/{txId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() && isValidTransaction(request.resource.data);
+      allow update: if isAuthenticated() && isValidTransaction(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /supportMessages/{msgId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated();
+      allow update: if isAuthenticated();
+      allow delete: if isAdmin();
+    }
+
+    match /notifications/{notifId} {
+      allow read: if isAuthenticated(); 
+      allow create: if isAuthenticated() && isValidNotification(request.resource.data);
+      allow update: if isAuthenticated() && isValidNotification(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /paymentRequests/{reqId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated();
+      allow update: if isAuthenticated();
+      allow delete: if isAuthenticated();
+    }
+  }
+}

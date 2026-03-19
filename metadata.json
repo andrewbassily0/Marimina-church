@@ -1,0 +1,7 @@
+{
+  "name": "Marmina Church",
+  "description": "الموقع الرسمي لكنيسة الشهيد العظيم مارمينا بطنطا - St. Mina Church in Tanta",
+  "requestFramePermissions": [
+    "camera"
+  ]
+}
